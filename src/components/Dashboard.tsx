@@ -969,16 +969,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
                             <button
                               type="button"
-                              onClick={() =>
-                                downloadProtectedAttendancePdf({
+                              onClick={() => {
+                                void downloadProtectedAttendancePdf({
                                   discipline: room.discipline,
                                   lessonNumber: room.lessonNumber,
                                   scheduledAtMs: room.scheduledAtMs,
                                   teacherName: room.ownerName,
                                   roomId: room.roomId,
                                   records: sorted,
-                                })
-                              }
+                                }).catch((err) => {
+                                  console.error('PDF export error:', err);
+                                });
+                              }}
                               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white transition-colors cursor-pointer"
                             >
                               <Download className="w-4 h-4" />

@@ -71,4 +71,4 @@ export async function testConnection(): Promise<void> {
   }
 }
 
-testConnection();
+void testConnection().catch(() => {});

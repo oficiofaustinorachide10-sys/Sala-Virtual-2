@@ -1,4 +1,4 @@
-import { jsPDF } from 'jspdf';
+import type { jsPDF as JsPdfType } from 'jspdf';
 import type { AttendanceRecord } from '../shared/types';
 import { formatDateOnly, formatTimeOnly } from './timeUtils';
 
@@ -17,21 +17,22 @@ function generateOwnerPassword(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function drawCheckIcon(doc: jsPDF, cx: number, cy: number, r: number) {
+function drawCheckIcon(doc: JsPdfType, cx: number, cy: number, r: number) {
   doc.setDrawColor(5, 150, 105);
   doc.setLineWidth(0.7);
   doc.line(cx - r * 0.65, cy + r * 0.05, cx - r * 0.12, cy + r * 0.62);
   doc.line(cx - r * 0.12, cy + r * 0.62, cx + r * 0.78, cy - r * 0.52);
 }
 
-function drawCrossIcon(doc: jsPDF, cx: number, cy: number, r: number) {
+function drawCrossIcon(doc: JsPdfType, cx: number, cy: number, r: number) {
   doc.setDrawColor(220, 38, 38);
   doc.setLineWidth(0.7);
   doc.line(cx - r * 0.55, cy - r * 0.55, cx + r * 0.55, cy + r * 0.55);
   doc.line(cx + r * 0.55, cy - r * 0.55, cx - r * 0.55, cy + r * 0.55);
 }
 
-export function downloadProtectedAttendancePdf(session: AttendancePdfSession): void {
+export async function downloadProtectedAttendancePdf(session: AttendancePdfSession): Promise<void> {
+  const { jsPDF } = await import('jspdf');
   const ownerPassword = generateOwnerPassword();
 
   // Protected PDF: opens without password to view/print, blocks editing, modifying, and copying

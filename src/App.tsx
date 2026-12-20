@@ -38,9 +38,13 @@ export default function App() {
 
   const clearInvite = () => {
     setInvitedRoomId(null);
-    const url = new URL(window.location.href);
-    url.searchParams.delete('room');
-    window.history.replaceState({}, '', url.toString());
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('room');
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore restricted history API contexts
+    }
   };
 
   const handleEnterRoom = async (room: ClassroomRoom, micOn: boolean, camOn: boolean) => {
@@ -57,7 +61,7 @@ export default function App() {
 
   const handleSignOut = async () => {
     if (classroom.joined) classroom.leaveRoom();
-    await signOut(auth);
+    await signOut(auth).catch(() => {});
   };
 
   if (!authReady) {

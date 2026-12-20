@@ -1,13 +1,4 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import JSZip from 'jszip';
-import { renderAsync } from 'docx-preview';
-import { toBlob } from 'html-to-image';
 import type { PresentationDeck } from '../shared/types';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.min.mjs',
-  import.meta.url
-).toString();
 
 export interface RenderProgressCallback {
   (current: number, total: number, statusText: string): void;
@@ -30,6 +21,11 @@ async function renderPdfToBlobs(
   file: File,
   onProgress?: RenderProgressCallback
 ): Promise<Blob[]> {
+  const pdfjsLib = await import('pdfjs-dist');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+    'pdfjs-dist/build/pdf.worker.min.mjs',
+    import.meta.url
+  ).toString();
   const arrayBuffer = await file.arrayBuffer();
   const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
   const pdf = await loadingTask.promise;
@@ -70,6 +66,10 @@ async function renderDocxToBlobs(
   onProgress?: RenderProgressCallback
 ): Promise<Blob[]> {
   onProgress?.(0, 1, 'Preparando visualização fiel do documento Word...');
+  const [{ renderAsync }, { toBlob }] = await Promise.all([
+    import('docx-preview'),
+    import('html-to-image'),
+  ]);
   const arrayBuffer = await file.arrayBuffer();
 
   const host = document.createElement('div');
@@ -158,6 +158,7 @@ async function renderPptxToBlobs(
   onProgress?: RenderProgressCallback
 ): Promise<Blob[]> {
   onProgress?.(0, 1, 'Carregando slides da apresentação...');
+  const JSZip = (await import('jszip')).default;
   const arrayBuffer = await file.arrayBuffer();
   const zip = await JSZip.loadAsync(arrayBuffer);
   const parser = new DOMParser();

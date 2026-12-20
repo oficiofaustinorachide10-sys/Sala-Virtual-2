@@ -146,13 +146,15 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
       lastSeenAtMs: a.lastSeenAtMs,
     }));
 
-    downloadProtectedAttendancePdf({
+    void downloadProtectedAttendancePdf({
       discipline: roomState.discipline,
       lessonNumber: roomState.lessonNumber,
       scheduledAtMs: roomState.scheduledAtMs,
       teacherName: roomState.ownerName,
       roomId: roomState.roomId,
       records,
+    }).catch(() => {
+      onNotify('Não foi possível gerar o PDF protegido agora.', 'error');
     });
   };
 
