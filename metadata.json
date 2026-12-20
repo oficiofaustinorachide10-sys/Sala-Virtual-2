@@ -1,0 +1,6 @@
+{
+  "name": "AulaViva",
+  "description": "Sala virtual de aula interativa com lousa digital em tempo real, chat, compartilhamento de tela, moderação de áudio/vídeo e exibição visual de PDFs, slides e documentos.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
