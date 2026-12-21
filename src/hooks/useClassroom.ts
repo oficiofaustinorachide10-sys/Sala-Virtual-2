@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { doc, getDoc } from 'firebase/firestore';
-import { db } from '../firebase';
-import { upsertStudentAttendance } from '../services/classroomDb';
+import { getStudentAttendanceForRoom, upsertStudentAttendance } from '../services/classroomDb';
 import type {
-  AttendanceRecord,
   BoardObject,
   ChatMessage,
   ClassroomRoom,
@@ -119,7 +116,7 @@ export function useClassroom() {
           lastSeenAtMs: entry.lastSeenAtMs,
         });
       } catch {
-        // Error already logged cleanly by handleFirestoreError
+        // Error already logged cleanly by classroomDb
       }
     },
     [addNotice]
@@ -775,10 +772,8 @@ export function useClassroom() {
       let priorSeconds = 0;
       if (config.room.ownerId !== config.userId) {
         try {
-          const attId = `${config.room.roomId}__${config.userId}`;
-          const snap = await getDoc(doc(db, 'attendance', attId));
-          if (snap.exists()) {
-            const data = snap.data() as AttendanceRecord;
+          const data = await getStudentAttendanceForRoom(config.room.roomId, config.userId);
+          if (data) {
             priorSeconds = data.totalSeconds || 0;
             attendanceJoinedAtRef.current = data.joinedAtMs || Date.now();
             lastAttendanceSecondsRef.current = priorSeconds;

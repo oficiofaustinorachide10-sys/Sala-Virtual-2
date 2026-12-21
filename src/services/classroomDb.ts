@@ -1,20 +1,89 @@
-import type { User } from 'firebase/auth';
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
-import { OperationType, db, handleFirestoreError } from '../firebase';
+import { requireSupabase, type AppUser } from '../supabase';
 import type { AttendanceRecord, ClassroomRoom, RoomStatus } from '../shared/types';
 import { normalizeDisciplineKey } from '../utils/timeUtils';
+
+interface RoomRow {
+  room_id: string;
+  owner_id: string;
+  owner_name: string;
+  discipline: string;
+  discipline_key: string;
+  lesson_number: number;
+  scheduled_at_ms: number | string;
+  scheduled_at_iso: string;
+  status: RoomStatus;
+  created_at?: string;
+  updated_at?: string;
+}
+
+interface AttendanceRow {
+  id: string;
+  room_id: string;
+  teacher_id: string;
+  teacher_name: string;
+  student_id: string;
+  student_name: string;
+  discipline: string;
+  discipline_key: string;
+  lesson_number: number;
+  scheduled_at_ms: number | string;
+  total_seconds: number;
+  total_minutes: number;
+  present: boolean;
+  seen_by_student: boolean;
+  joined_at_ms: number | string;
+  last_seen_at_ms: number | string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+function mapRoomRow(row: RoomRow): ClassroomRoom {
+  return {
+    roomId: row.room_id,
+    ownerId: row.owner_id,
+    ownerName: row.owner_name,
+    discipline: row.discipline,
+    disciplineKey: row.discipline_key,
+    lessonNumber: Number(row.lesson_number),
+    scheduledAtMs: Number(row.scheduled_at_ms),
+    scheduledAtIso: row.scheduled_at_iso,
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapAttendanceRow(row: AttendanceRow): AttendanceRecord {
+  return {
+    id: row.id,
+    roomId: row.room_id,
+    teacherId: row.teacher_id,
+    teacherName: row.teacher_name,
+    studentId: row.student_id,
+    studentName: row.student_name,
+    discipline: row.discipline,
+    disciplineKey: row.discipline_key,
+    lessonNumber: Number(row.lesson_number),
+    scheduledAtMs: Number(row.scheduled_at_ms),
+    totalSeconds: Number(row.total_seconds),
+    totalMinutes: Number(row.total_minutes),
+    present: Boolean(row.present),
+    seenByStudent: Boolean(row.seen_by_student),
+    joinedAtMs: Number(row.joined_at_ms),
+    lastSeenAtMs: Number(row.last_seen_at_ms),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function throwDbError(context: string, error: unknown): never {
+  const message =
+    error && typeof error === 'object' && 'message' in error
+      ? String((error as { message: unknown }).message)
+      : String(error);
+  console.error(`Supabase DB error (${context}):`, message);
+  throw new Error(message || 'Erro ao comunicar com o Supabase.');
+}
 
 export function generateRoomCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -27,74 +96,63 @@ export function generateRoomCode(): string {
   return `AULA-${code}`;
 }
 
-export async function syncUserProfile(user: User): Promise<void> {
-  const path = `users/${user.uid}`;
-  const ref = doc(db, 'users', user.uid);
-  try {
-    const existing = await getDoc(ref);
-    const displayName = (user.displayName || user.email?.split('@')[0] || 'Participante').slice(0, 80);
-    const email = (user.email || '').slice(0, 160);
-    const photoURL = (user.photoURL || '').slice(0, 512);
+export async function syncUserProfile(user: AppUser): Promise<void> {
+  const sb = requireSupabase();
+  const displayName = (user.displayName || user.email?.split('@')[0] || 'Participante').slice(0, 80);
+  const email = (user.email || '').slice(0, 160);
+  const photoUrl = (user.photoURL || '').slice(0, 512) || null;
 
-    if (!existing.exists()) {
-      await setDoc(ref, {
-        uid: user.uid,
-        displayName,
-        email,
-        ...(photoURL ? { photoURL } : {}),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, {
-        displayName,
-        email,
-        ...(photoURL ? { photoURL } : {}),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
+  const { error } = await sb.from('profiles').upsert(
+    {
+      id: user.uid,
+      display_name: displayName,
+      email,
+      photo_url: photoUrl,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'id' }
+  );
+  if (error) {
+    throwDbError('syncUserProfile', error);
   }
 }
 
 export async function listTeacherRooms(ownerId: string): Promise<ClassroomRoom[]> {
-  const path = 'rooms';
-  try {
-    const q = query(
-      collection(db, path),
-      where('ownerId', '==', ownerId),
-      limit(100)
-    );
-    const snap = await getDocs(q);
-    const items: ClassroomRoom[] = [];
-    snap.forEach((d) => {
-      items.push(d.data() as ClassroomRoom);
-    });
-    return items.sort((a, b) => b.scheduledAtMs - a.scheduledAtMs);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
+  const sb = requireSupabase();
+  const { data, error } = await sb
+    .from('rooms')
+    .select('*')
+    .eq('owner_id', ownerId)
+    .order('scheduled_at_ms', { ascending: false })
+    .limit(100);
+
+  if (error) {
+    throwDbError('listTeacherRooms', error);
   }
+  return ((data || []) as RoomRow[]).map(mapRoomRow);
 }
 
 export async function getRoomById(roomId: string): Promise<ClassroomRoom | null> {
   const clean = roomId.trim().toUpperCase();
   if (!clean) return null;
-  const path = `rooms/${clean}`;
-  try {
-    const snap = await getDoc(doc(db, 'rooms', clean));
-    if (!snap.exists()) return null;
-    return snap.data() as ClassroomRoom;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path);
+  const sb = requireSupabase();
+
+  const { data, error } = await sb.rpc('get_room_by_code', { p_room_id: clean });
+  if (error) {
+    throwDbError('getRoomById', error);
   }
+
+  const rows = (Array.isArray(data) ? data : data ? [data] : []) as RoomRow[];
+  if (rows.length === 0) return null;
+  return mapRoomRow(rows[0]);
 }
 
 export async function createRoomInDb(
-  user: User,
+  user: AppUser,
   disciplineInput: string,
   scheduledAtMs: number
 ): Promise<ClassroomRoom> {
+  const sb = requireSupabase();
   const discipline = disciplineInput.trim().slice(0, 120);
   if (discipline.length < 2) {
     throw new Error('Informe o nome da disciplina (mínimo 2 caracteres).');
@@ -110,50 +168,64 @@ export async function createRoomInDb(
   const safeScheduledAtMs = Math.floor(scheduledAtMs);
   const scheduledAtIso = new Date(safeScheduledAtMs).toISOString();
 
-  const room: ClassroomRoom = {
-    roomId,
-    ownerId: user.uid,
-    ownerName,
-    discipline,
-    disciplineKey,
-    lessonNumber,
-    scheduledAtMs: safeScheduledAtMs,
-    scheduledAtIso,
-    status: 'scheduled',
-  };
+  const { data, error } = await sb
+    .from('rooms')
+    .insert({
+      room_id: roomId,
+      owner_id: user.uid,
+      owner_name: ownerName,
+      discipline,
+      discipline_key: disciplineKey,
+      lesson_number: lessonNumber,
+      scheduled_at_ms: safeScheduledAtMs,
+      scheduled_at_iso: scheduledAtIso,
+      status: 'scheduled',
+    })
+    .select('*')
+    .single();
 
-  const path = `rooms/${roomId}`;
-  try {
-    await setDoc(doc(db, 'rooms', roomId), {
-      ...room,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return room;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
+  if (error) {
+    throwDbError('createRoomInDb', error);
   }
+  return mapRoomRow(data as RoomRow);
 }
 
 export async function updateRoomStatus(roomId: string, status: RoomStatus): Promise<void> {
-  const path = `rooms/${roomId}`;
-  try {
-    await updateDoc(doc(db, 'rooms', roomId), {
-      status,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
+  const sb = requireSupabase();
+  const { error } = await sb
+    .from('rooms')
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq('room_id', roomId);
+
+  if (error) {
+    throwDbError('updateRoomStatus', error);
   }
 }
 
 export async function deleteRoomById(roomId: string): Promise<void> {
-  const path = `rooms/${roomId}`;
-  try {
-    await deleteDoc(doc(db, 'rooms', roomId));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
+  const sb = requireSupabase();
+  const { error } = await sb.from('rooms').delete().eq('room_id', roomId);
+  if (error) {
+    throwDbError('deleteRoomById', error);
   }
+}
+
+export async function getStudentAttendanceForRoom(
+  roomId: string,
+  studentId: string
+): Promise<AttendanceRecord | null> {
+  const sb = requireSupabase();
+  const { data, error } = await sb
+    .from('attendance')
+    .select('*')
+    .eq('room_id', roomId)
+    .eq('student_id', studentId)
+    .maybeSingle();
+
+  if (error) {
+    throwDbError('getStudentAttendanceForRoom', error);
+  }
+  return data ? mapAttendanceRow(data as AttendanceRow) : null;
 }
 
 export async function upsertStudentAttendance(params: {
@@ -167,108 +239,61 @@ export async function upsertStudentAttendance(params: {
   const { room, studentId, studentName, totalSeconds, joinedAtMs, lastSeenAtMs } = params;
   if (room.ownerId === studentId) return; // Teacher is never listed as a student
 
-  const docId = `${room.roomId}__${studentId}`;
-  const path = `attendance/${docId}`;
-  const ref = doc(db, 'attendance', docId);
-
+  const sb = requireSupabase();
   const safeSeconds = Math.max(0, Math.min(86400, Math.floor(totalSeconds)));
-  const totalMinutes = Math.floor(safeSeconds / 60);
-  const present = totalMinutes >= 10;
   const cleanName = studentName.trim().slice(0, 80) || 'Aluno';
+  const safeJoined = Math.floor(joinedAtMs);
+  const safeLast = Math.max(safeJoined, Math.floor(lastSeenAtMs));
 
-  try {
-    const existing = await getDoc(ref);
-    if (!existing.exists()) {
-      const safeJoined = Math.floor(joinedAtMs);
-      const safeLast = Math.max(safeJoined, Math.floor(lastSeenAtMs));
-      await setDoc(ref, {
-        roomId: room.roomId,
-        teacherId: room.ownerId,
-        teacherName: room.ownerName.slice(0, 80),
-        studentId,
-        studentName: cleanName,
-        discipline: room.discipline.slice(0, 120),
-        disciplineKey: room.disciplineKey.slice(0, 120),
-        lessonNumber: room.lessonNumber,
-        scheduledAtMs: Math.floor(room.scheduledAtMs),
-        totalSeconds: safeSeconds,
-        totalMinutes,
-        present,
-        seenByStudent: false,
-        joinedAtMs: safeJoined,
-        lastSeenAtMs: safeLast,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      const prev = existing.data() as AttendanceRecord;
-      const mergedSeconds = Math.max(prev.totalSeconds || 0, safeSeconds);
-      const mergedMinutes = Math.floor(mergedSeconds / 60);
-      const mergedPresent = mergedMinutes >= 10;
-      const mergedLast = Math.max(prev.lastSeenAtMs || prev.joinedAtMs, Math.floor(lastSeenAtMs));
+  const { error } = await sb.rpc('upsert_student_attendance', {
+    p_room_id: room.roomId,
+    p_student_name: cleanName,
+    p_total_seconds: safeSeconds,
+    p_joined_at_ms: safeJoined,
+    p_last_seen_at_ms: safeLast,
+  });
 
-      if (mergedSeconds > prev.totalSeconds || cleanName !== prev.studentName) {
-        await updateDoc(ref, {
-          studentName: cleanName,
-          totalSeconds: mergedSeconds,
-          totalMinutes: mergedMinutes,
-          present: mergedPresent,
-          lastSeenAtMs: mergedLast,
-          updatedAt: serverTimestamp(),
-        });
-      }
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
+  if (error) {
+    throwDbError('upsertStudentAttendance', error);
   }
 }
 
 export async function listTeacherAttendance(teacherId: string): Promise<AttendanceRecord[]> {
-  const path = 'attendance';
-  try {
-    const q = query(
-      collection(db, path),
-      where('teacherId', '==', teacherId),
-      limit(300)
-    );
-    const snap = await getDocs(q);
-    const items: AttendanceRecord[] = [];
-    snap.forEach((d) => {
-      items.push({ id: d.id, ...(d.data() as Omit<AttendanceRecord, 'id'>) });
-    });
-    return items.sort((a, b) => b.scheduledAtMs - a.scheduledAtMs);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
+  const sb = requireSupabase();
+  const { data, error } = await sb
+    .from('attendance')
+    .select('*')
+    .eq('teacher_id', teacherId)
+    .order('scheduled_at_ms', { ascending: false })
+    .limit(300);
+
+  if (error) {
+    throwDbError('listTeacherAttendance', error);
   }
+  return ((data || []) as AttendanceRow[]).map(mapAttendanceRow);
 }
 
 export async function listStudentAttendance(studentId: string): Promise<AttendanceRecord[]> {
-  const path = 'attendance';
-  try {
-    const q = query(
-      collection(db, path),
-      where('studentId', '==', studentId),
-      limit(200)
-    );
-    const snap = await getDocs(q);
-    const items: AttendanceRecord[] = [];
-    snap.forEach((d) => {
-      items.push({ id: d.id, ...(d.data() as Omit<AttendanceRecord, 'id'>) });
-    });
-    return items.sort((a, b) => b.scheduledAtMs - a.scheduledAtMs);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, path);
+  const sb = requireSupabase();
+  const { data, error } = await sb
+    .from('attendance')
+    .select('*')
+    .eq('student_id', studentId)
+    .order('scheduled_at_ms', { ascending: false })
+    .limit(200);
+
+  if (error) {
+    throwDbError('listStudentAttendance', error);
   }
+  return ((data || []) as AttendanceRow[]).map(mapAttendanceRow);
 }
 
 export async function markAttendanceSeenByStudent(attendanceId: string): Promise<void> {
-  const path = `attendance/${attendanceId}`;
-  try {
-    await updateDoc(doc(db, 'attendance', attendanceId), {
-      seenByStudent: true,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
+  const sb = requireSupabase();
+  const { error } = await sb.rpc('mark_attendance_seen', {
+    p_attendance_id: attendanceId,
+  });
+  if (error) {
+    throwDbError('markAttendanceSeenByStudent', error);
   }
 }

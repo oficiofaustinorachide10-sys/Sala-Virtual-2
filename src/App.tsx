@@ -4,33 +4,35 @@
  */
 
 import { useEffect, useState } from 'react';
-import type { User } from 'firebase/auth';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { AuthGateView } from './components/AuthGateView';
 import { ClassroomView } from './components/ClassroomView';
 import { Dashboard } from './components/Dashboard';
-import { auth } from './firebase';
 import { useClassroom } from './hooks/useClassroom';
 import { syncUserProfile } from './services/classroomDb';
 import type { ClassroomRoom } from './shared/types';
+import { onAuthChange, signOutUser, type AppUser } from './supabase';
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<AppUser | null>(null);
   const [invitedRoomId, setInvitedRoomId] = useState<string | null>(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('room')?.trim().toUpperCase();
-    return code || null;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get('room')?.trim().toUpperCase();
+      return code || null;
+    } catch {
+      return null;
+    }
   });
 
   const classroom = useClassroom();
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
-      setUser(firebaseUser);
+    const unsubscribe = onAuthChange((nextUser) => {
+      setUser(nextUser);
       setAuthReady(true);
-      if (firebaseUser) {
-        syncUserProfile(firebaseUser).catch(() => {});
+      if (nextUser) {
+        syncUserProfile(nextUser).catch(() => {});
       }
     });
     return unsubscribe;
@@ -61,7 +63,7 @@ export default function App() {
 
   const handleSignOut = async () => {
     if (classroom.joined) classroom.leaveRoom();
-    await signOut(auth).catch(() => {});
+    await signOutUser().catch(() => {});
   };
 
   if (!authReady) {

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { User } from 'firebase/auth';
+import type { AppUser } from '../supabase';
 import {
   Bell,
   Calendar,
@@ -40,7 +40,7 @@ import {
 type DashboardTab = 'rooms' | 'create' | 'attendance';
 
 interface DashboardProps {
-  user: User;
+  user: AppUser;
   invitedRoomId: string | null;
   onClearInvite: () => void;
   onEnterRoom: (room: ClassroomRoom, micOn: boolean, camOn: boolean) => Promise<void>;
@@ -207,7 +207,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   }, [teacherRooms, nowMs]);
 
   const handleCopyLink = (roomId: string) => {
-    const url = `${window.location.origin}/?room=${encodeURIComponent(roomId)}`;
+    const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomId)}`;
     navigator.clipboard?.writeText(url).catch(() => {});
     setCopiedRoomId(roomId);
     window.setTimeout(() => setCopiedRoomId(null), 2000);

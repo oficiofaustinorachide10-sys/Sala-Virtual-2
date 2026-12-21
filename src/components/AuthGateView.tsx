@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { signInWithPopup } from 'firebase/auth';
 import {
   FileCheck2,
   Lock,
@@ -7,7 +6,7 @@ import {
   Presentation,
   Users,
 } from 'lucide-react';
-import { auth, googleProvider } from '../firebase';
+import { isSupabaseConfigured, signInWithGoogle } from '../supabase';
 
 interface AuthGateViewProps {
   invitedRoomCode?: string | null;
@@ -19,17 +18,22 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({ invitedRoomCode }) =
 
   const handleGoogleLogin = async () => {
     setError(null);
+    if (!isSupabaseConfigured) {
+      setError(
+        'Configure VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no ambiente e nos Secrets do GitHub para ativar o login com Google via Supabase.'
+      );
+      return;
+    }
     setLoading(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithGoogle();
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('popup-closed-by-user')) {
+      if (msg.toLowerCase().includes('cancel')) {
         setError('Login cancelado. Clique novamente para entrar com sua conta Google.');
       } else {
-        setError('Não foi possível concluir o login com Google. Tente novamente.');
+        setError('Não foi possível iniciar o login com Google no Supabase. Verifique o provedor Google e as URLs de redirecionamento.');
       }
-    } finally {
       setLoading(false);
     }
   };
@@ -52,7 +56,7 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({ invitedRoomCode }) =
           disabled={loading}
           className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          {loading ? 'Entrando...' : 'Entrar com Google'}
+          {loading ? 'Conectando...' : 'Entrar com Google'}
         </button>
       </header>
 
@@ -102,7 +106,7 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({ invitedRoomCode }) =
               </button>
 
               {error && (
-                <p className="text-xs text-red-400">{error}</p>
+                <p className="text-xs text-red-400 leading-relaxed max-w-lg">{error}</p>
               )}
 
               <p className="text-xs text-slate-500">
